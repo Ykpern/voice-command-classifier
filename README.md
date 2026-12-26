@@ -8,20 +8,28 @@ The demo examines how simple signal measurements can distinguish synthetic audio
 
 The feature extractor turns sample vectors into audio descriptors and compares query vectors to labelled templates. The evaluation applies a margin threshold. The quality module independently calculates RMS, peak, zero-crossing rate, clipping fraction and crest factor for the supplied vectors.
 
+### Template predictions and signal diagnostics
+
+Template matching and input quality are distinct analyses: the quality report describes the synthetic vectors without claiming speech recognition.
+
 ```mermaid
 flowchart TD
-    A["Labelled and query waveforms"]
-    B["Extract features and classify"]
-    C["Measure signal quality"]
-    D["Predictions and quality metrics"]
-    A --> B
-    A --> C
-    B --> D
+    A["Labelled waveform templates"] --> B["Extract template feature vectors"]
+    Q["Query waveform"] --> C["Extract query feature vector"]
+    B --> D["Compare query with template vectors"]
     C --> D
-    D --> E["CLI or local HTTP response"]
+    D --> E["Find predicted label and margin"]
+    E --> F{"Margin below threshold?"}
+    F -->|Yes| G["Flag uncertain prediction"]
+    F -->|No| H["Retain prediction"]
+    G --> I["Evaluation accuracy and uncertainty"]
+    H --> I
+    A --> J["Measure sample RMS, peak and crossings"]
+    Q --> J
+    J --> K["Clipping fraction and crest factor"]
+    I --> L["Combined audio report"]
+    K --> L
 ```
-
-The two branches use the same input. `signal_quality.py` contributes its own findings to the report assembled by `voice_evaluation.py`, so the results can be inspected side by side.
 
 ## Getting started
 
