@@ -1,12 +1,28 @@
 # Voice Command Classifier
 
-[![Tests](https://github.com/Ykpern/voice-command-classifier/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/voice-command-classifier/actions/workflows/tests.yml)
-
 The demo examines how simple signal measurements can distinguish synthetic audio patterns while exposing uncertain classifications. It is not a speech-to-text model.
 
-## How it works
+[![Tests](https://github.com/Ykpern/voice-command-classifier/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/voice-command-classifier/actions/workflows/tests.yml)
+
+## A synthetic waveform is a classifier sanity check
+
+The supplied labelled waveform templates and query vectors are intentionally controlled. The fixture achieves complete accuracy with no uncertain cases. A steady template has RMS equal to its constant magnitude and no zero crossings.
+
+| Measurement | Result | Report field |
+| --- | --- | --- |
+| Template classification accuracy | `1.0` | `accuracy` |
+| Low-margin query count | `0` | `uncertain` |
+| Per-template signal quality measurements | Object with `steady`, `alternating` | `engineering_analysis.templates` |
+
+`templates` maps labels to numeric sample vectors; `queries` carries labelled evaluation vectors and `minimum_margin` marks uncertain results.
+
+Fixture: [`examples/scenario.json`](examples/scenario.json). Fields — `templates`: object (2 keys); `queries`: array (2 items; object); `minimum_margin`: number.
+
+## Classify features, audit signal quality separately
 
 The feature extractor turns sample vectors into audio descriptors and compares query vectors to labelled templates. The evaluation applies a margin threshold. The quality module independently calculates RMS, peak, zero-crossing rate, clipping fraction and crest factor for the supplied vectors.
+
+A nearest-template comparison measures distance in feature space. Clipping, crest factor and zero crossings explain signal characteristics; they do not establish accuracy on recorded speech from real users.
 
 ### Template predictions and signal diagnostics
 
@@ -31,120 +47,76 @@ flowchart TD
     K --> L
 ```
 
-## Getting started
+## Interpretation limits
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+The vectors are synthetic and the model is a small template comparison, not a voice assistant or production speech recognition engine.
+
+## Repeat the experiment
+
+**Runtime:** Python 3.12; no external Python packages required.
 
 ```sh
 git clone https://github.com/Ykpern/voice-command-classifier.git
 cd voice-command-classifier
-```
-
-Run the complete example without starting a server:
-
-```sh
 python report_cli.py --input examples/scenario.json --output report.json
 ```
 
-For the interactive workbench, start the local service:
+The report prints to stdout; `--output` also saves JSON.
+
+## Implementation entry points
+
+| Module | Responsibility | Code entry points |
+| --- | --- | --- |
+| [`audio_features.py`](audio_features.py) | Extract features and classify | `features`, `wav_features`, `classify` |
+| [`voice_evaluation.py`](voice_evaluation.py) | Predictions and quality metrics (scenario orchestration) | `base_run`, `run` |
+| [`signal_quality.py`](signal_quality.py) | Measure signal quality | `quality`, `analyze` |
+
+## Follow-up experiment
+
+Compare a steady signal with an alternating one; examine the zero-crossing and classification results.
+
+<details>
+<summary>Run multiple inputs — optional local interfaces</summary>
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
 
 ```sh
 python server.py --port 8000
 ```
 
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
 
-## Input and sample results
-
-`templates` maps labels to numeric sample vectors; `queries` carries labelled evaluation vectors and `minimum_margin` marks uncertain results.
-
-| Field | Shape in the fixture |
-| --- | --- |
-| `templates` | object (2 keys) |
-| `queries` | array (2 items; object) |
-| `minimum_margin` | number |
-
-The following is an **excerpt** of the shipped fixture, shown to illustrate its structure. Use the complete `examples/scenario.json` for execution.
-
-```json
-{
-  "minimum_margin": 0.1
-}
-```
-
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
-| --- | --- | --- |
-| `accuracy` | Template classification accuracy | `1.0` |
-| `uncertain` | Low-margin query count | `0` |
-| `engineering_analysis.templates` | Per-template signal quality measurements | Object with `steady`, `alternating` |
-
-The `engineering_analysis` section comes from `signal_quality.py`. It uses the assumptions described in the implementation notes above.
-
-### Experiment
-
-Compare a steady signal with an alternating one; examine the zero-crossing and classification results.
-
-## Repository map
-
-| File or directory | Responsibility |
-| --- | --- |
-| [`audio_features.py`](audio_features.py) | Extract features and classify. |
-| [`voice_evaluation.py`](voice_evaluation.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`signal_quality.py`](signal_quality.py) | Measure signal quality. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
 ```
 
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
 
-Example of an equivalent request in PowerShell (with the server running):
+Raw HTTP request in PowerShell:
 
 ```powershell
 curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
 ```
 
-Run several scenarios locally without HTTP:
+These interfaces bind to loopback for local experimentation.
 
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
+</details>
 
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+## Reproduce the checks
 
-## Tests
-
-The scenario and `signal_quality.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_signal_quality.py`](test_signal_quality.py) pins the following sample expectations (excerpt):
+[`test_signal_quality.py`](test_signal_quality.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['templates']['steady']['crossings_per_sample'], 0)
 self.assertEqual(report['templates']['alternating']['crossings_per_sample'], 1)
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_audio_features.py
@@ -154,7 +126,3 @@ python test_signal_quality.py
 python test_client.py
 python test_batch_runner.py
 ```
-
-## Scope and trade-offs
-
-The vectors are synthetic and the model is a small template comparison, not a voice assistant or production speech recognition engine.
